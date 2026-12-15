@@ -1,0 +1,67 @@
+
+services:
+
+  controller:
+    build:
+      context: ./backend
+    container_name: network-controller
+    environment:
+      - DATABASE_URL=sqlite:///./data/controller.db
+    volumes:
+      - controller_data:/app/data
+    networks:
+      - network_lab
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: network-frontend
+    networks:
+      - network_lab
+
+  device1:
+    build:
+      context: ./device
+    environment:
+      - DEVICE_ID=device-001
+    networks:
+      - network_lab
+
+  device2:
+    build:
+      context: ./device
+    environment:
+      - DEVICE_ID=device-002
+    networks:
+      - network_lab
+
+  device3:
+    build:
+      context: ./device
+    environment:
+      - DEVICE_ID=device-003
+    networks:
+      - network_lab
+
+  device4:
+    build:
+      context: ./device
+    environment:
+      - DEVICE_ID=device-004
+    networks:
+      - network_lab
+
+  device5:
+    build:
+      context: ./device
+    environment:
+      - DEVICE_ID=device-005
+    networks:
+      - network_lab
+
+volumes:
+  controller_data:
+
+networks:
+  network_lab:
+    driver: bridge
