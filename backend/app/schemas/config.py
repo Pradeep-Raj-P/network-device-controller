@@ -1,10 +1,11 @@
 
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class DeviceConfigCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
     ssid: Optional[str] = Field(
         default=None,
@@ -21,3 +22,9 @@ class DeviceConfigCreate(BaseModel):
         default=None,
         max_length=200
     )
+
+    @model_validator(mode="after")
+    def require_configuration_fields(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one configuration field must be provided")
+        return self

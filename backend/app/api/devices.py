@@ -1,59 +1,44 @@
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
-from app.models.device import Device
-from app.models.device_config import DeviceConfig
+from app.repositories.device_repository import (
+    DeviceAlreadyExistsError,
+    delete_device as delete_registered_device,
+    get_device as find_device,
+    list_devices as find_devices,
+    register_device,
+    update_device as update_registered_device,
+)
 from app.schemas.device import DeviceCreate, DeviceUpdate
 
 router = APIRouter(prefix="/api/devices", tags=["Devices"])
 
 
-@router.get("/")
+@router.get("")
 def list_devices(db: Session = Depends(get_db)):
-    return db.query(Device).all()
+    return find_devices(db)
 
 
-@router.post("/", status_code=201)
+@router.post("", status_code=201)
 def create_device(
     device: DeviceCreate,
     db: Session = Depends(get_db)
 ):
-    existing = db.query(Device).filter(
-        (Device.management_ip == device.management_ip)
-    ).first()
-
-    if existing:
+    try:
+        return register_device(db, device)
+    except DeviceAlreadyExistsError:
         raise HTTPException(
             status_code=409,
-            detail="Device with this management IP already exists"
+            detail="Device with this management IP or device ID already exists"
         )
-
-    new_device = Device(**device.model_dump())
-
-    db.add(new_device)
-    db.commit()
-    db.refresh(new_device)
-
-    config = DeviceConfig(device_id=new_device.id)
-
-    db.add(config)
-    db.commit()
-
-    return new_device
 
 
 @router.get("/{device_id}")
 def get_device(device_id: int, db: Session = Depends(get_db)):
-
-    device = db.query(Device).filter(
-        Device.id == device_id
-    ).first()
-
+    device = find_device(db, device_id)
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
-
     return device
 
 
@@ -63,36 +48,19 @@ def update_device(
     device_data: DeviceUpdate,
     db: Session = Depends(get_db)
 ):
-
-    device = db.query(Device).filter(
-        Device.id == device_id
-    ).first()
-
+    device = find_device(db, device_id)
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
 
     updates = device_data.model_dump(exclude_unset=True)
-
-    for key, value in updates.items():
-        setattr(device, key, value)
-
-    db.commit()
-    db.refresh(device)
-
-    return device
+    return update_registered_device(db, device, updates)
 
 
-@router.delete("/{device_id}", status_code=200)
+@router.delete("/{device_id}")
 def delete_device(device_id: int, db: Session = Depends(get_db)):
-
-    device = db.query(Device).filter(
-        Device.id == device_id
-    ).first()
-
+    device = find_device(db, device_id)
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
 
-    db.delete(device)
-    db.commit()
-
+    delete_registered_device(db, device)
     return {"message": "Device deleted successfully"}

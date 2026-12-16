@@ -3,8 +3,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
-from app.models.device import Device
 from app.models.device_config import DeviceConfig
+from app.repositories.device_repository import get_device
 from app.schemas.config import DeviceConfigCreate
 
 router = APIRouter(
@@ -18,11 +18,7 @@ def get_device_config(
     device_id: int,
     db: Session = Depends(get_db)
 ):
-    device = db.query(Device).filter(
-        Device.id == device_id
-    ).first()
-
-    if not device:
+    if not get_device(db, device_id):
         raise HTTPException(404, "Device not found")
 
     config = db.query(DeviceConfig).filter(
@@ -41,11 +37,7 @@ def update_device_config(
     config_data: DeviceConfigCreate,
     db: Session = Depends(get_db)
 ):
-    device = db.query(Device).filter(
-        Device.id == device_id
-    ).first()
-
-    if not device:
+    if not get_device(db, device_id):
         raise HTTPException(404, "Device not found")
 
     config = db.query(DeviceConfig).filter(

@@ -2,41 +2,59 @@
 
 ## Project Overview
 
-A simplified cloud-managed WLAN controller
-to manage and monitor simulated network devices.
+A simplified cloud-managed WLAN controller. The current milestone provides a
+FastAPI controller with validated device and configuration REST APIs backed by
+SQLite. Device-side gRPC services and the React dashboard are future milestones.
 
 ## Technologies
 
 - Frontend: React
 - Backend: Python FastAPI
-- Communication: gRPC
-- Data format: Protocol Buffers
-- Database: SQLite
+- Controller persistence: SQLite through SQLAlchemy
+- Planned device communication: gRPC and Protocol Buffers
 - Containerization: Docker
 - Version Control: Git and GitHub
 
-## Main Features
+## Current API
 
-1. Device onboarding
-2. Device configuration management
-3. Device health monitoring
-4. gRPC communication
-5. SQLite persistence
-6. Docker-based device simulation
+- `GET /healthz` — controller health
+- `GET /api/devices` — list registered devices
+- `POST /api/devices` — register a device by management IP
+- `GET /api/devices/{id}` — retrieve a device
+- `PUT /api/devices/{id}` — update device name, type, or MAC address
+- `DELETE /api/devices/{id}` — delete a device registration
+- `GET /api/devices/{id}/config` — retrieve desired configuration
+- `PUT /api/devices/{id}/config` — validate and save desired configuration
 
-## Architecture
+FastAPI provides interactive Swagger docs at `/docs` and ReDoc at `/redoc`.
+Management IPs are immutable after registration. Invalid input returns HTTP 422,
+duplicate management IPs return HTTP 409, and unknown devices return HTTP 404.
 
-- React frontend
-- FastAPI controller
-- gRPC client and device servers
-- Controller and device SQLite databases
-- Docker Compose deployment
+## Run locally
 
-## Development
+From the `backend` directory, install the requirements and start the API:
 
-The project is developed in separate modules
-for frontend, controller and device services.
+```bash
+python -m pip install -r requirements-dev.txt
+uvicorn app.main:app --reload
+```
 
-## Deployment
+Run the backend tests from the same directory:
 
+```bash
+python -m pytest
+```
+
+The controller database is stored at `database/controller.db`.
+
+## Run the controller container
+
+From the repository root:
+
+```bash
 docker compose up --build
+```
+
+This milestone starts the controller only and persists its SQLite data in a
+Docker volume. Device containers, gRPC communication, health monitoring, and
+the React UI are not implemented yet.
