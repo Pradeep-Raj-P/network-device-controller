@@ -8,6 +8,9 @@ services:
       - "8000:8000"
     volumes:
       - controller-data:/app/database
+    networks:
+      controller-network:
+        ipv4_address: 172.30.0.2
     healthcheck:
       test:
         - CMD
@@ -18,5 +21,108 @@ services:
       timeout: 3s
       retries: 3
 
+  device-001:
+    <<: &device-service
+      image: network-device-controller-device:latest
+      build:
+        context: .
+        dockerfile: device-service/Dockerfile
+      expose:
+        - "50051"
+      healthcheck:
+        test:
+          - CMD
+          - python
+          - -c
+          - "import os,socket; socket.create_connection(('127.0.0.1', int(os.getenv('GRPC_PORT', '50051'))), timeout=2).close()"
+        interval: 10s
+        timeout: 3s
+        retries: 5
+        start_period: 5s
+    environment:
+      DEVICE_ID: device-001
+      DEVICE_NAME: Simulated AP 1
+      DEVICE_TYPE: wireless_access_point
+      DEVICE_IP: 172.30.0.11
+      DEVICE_DB_PATH: /var/lib/device/device.db
+      GRPC_PORT: 50051
+    volumes:
+      - device-001-data:/var/lib/device
+    networks:
+      controller-network:
+        ipv4_address: 172.30.0.11
+
+  device-002:
+    <<: *device-service
+    environment:
+      DEVICE_ID: device-002
+      DEVICE_NAME: Simulated AP 2
+      DEVICE_TYPE: wireless_access_point
+      DEVICE_IP: 172.30.0.12
+      DEVICE_DB_PATH: /var/lib/device/device.db
+      GRPC_PORT: 50051
+    volumes:
+      - device-002-data:/var/lib/device
+    networks:
+      controller-network:
+        ipv4_address: 172.30.0.12
+
+  device-003:
+    <<: *device-service
+    environment:
+      DEVICE_ID: device-003
+      DEVICE_NAME: Simulated AP 3
+      DEVICE_TYPE: wireless_access_point
+      DEVICE_IP: 172.30.0.13
+      DEVICE_DB_PATH: /var/lib/device/device.db
+      GRPC_PORT: 50051
+    volumes:
+      - device-003-data:/var/lib/device
+    networks:
+      controller-network:
+        ipv4_address: 172.30.0.13
+
+  device-004:
+    <<: *device-service
+    environment:
+      DEVICE_ID: device-004
+      DEVICE_NAME: Simulated AP 4
+      DEVICE_TYPE: wireless_access_point
+      DEVICE_IP: 172.30.0.14
+      DEVICE_DB_PATH: /var/lib/device/device.db
+      GRPC_PORT: 50051
+    volumes:
+      - device-004-data:/var/lib/device
+    networks:
+      controller-network:
+        ipv4_address: 172.30.0.14
+
+  device-005:
+    <<: *device-service
+    environment:
+      DEVICE_ID: device-005
+      DEVICE_NAME: Simulated AP 5
+      DEVICE_TYPE: wireless_access_point
+      DEVICE_IP: 172.30.0.15
+      DEVICE_DB_PATH: /var/lib/device/device.db
+      GRPC_PORT: 50051
+    volumes:
+      - device-005-data:/var/lib/device
+    networks:
+      controller-network:
+        ipv4_address: 172.30.0.15
+
+networks:
+  controller-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
 volumes:
   controller-data:
+  device-001-data:
+  device-002-data:
+  device-003-data:
+  device-004-data:
+  device-005-data:

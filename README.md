@@ -4,14 +4,16 @@
 
 A simplified cloud-managed WLAN controller. The current milestone provides a
 FastAPI controller with validated device and configuration REST APIs backed by
-SQLite. Device-side gRPC services and the React dashboard are future milestones.
+SQLite, plus simulated gRPC device services with per-device SQLite databases.
+The controller's gRPC client and React dashboard are future milestones.
 
 ## Technologies
 
 - Frontend: React
 - Backend: Python FastAPI
 - Controller persistence: SQLite through SQLAlchemy
-- Planned device communication: gRPC and Protocol Buffers
+- Device service: gRPC and Protocol Buffers
+- Device persistence: one SQLite database per simulated device
 - Containerization: Docker
 - Version Control: Git and GitHub
 
@@ -55,6 +57,34 @@ From the repository root:
 docker compose up --build
 ```
 
-This milestone starts the controller only and persists its SQLite data in a
-Docker volume. Device containers, gRPC communication, health monitoring, and
-the React UI are not implemented yet.
+This starts the controller and five simulated devices on a dedicated Docker
+bridge network. The devices use static addresses `172.30.0.11` through
+`172.30.0.15`; the controller is `172.30.0.2`. Each device has its own
+persistent SQLite volume and listens for gRPC on port `50051`.
+
+The device Protocol Buffer definition is in `proto/device.proto`. The device
+image generates Python gRPC stubs during its build; generated files are not
+committed. The simulated service implements `GetDeviceInfo`,
+`ApplyConfiguration`, `GetConfiguration`, and `Echo`.
+
+Run Day 3 backend tests from `backend/`:
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Run device storage and gRPC tests from `device-service/`:
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The controller does not yet call these gRPC services. Controller onboarding,
+configuration synchronization, periodic health monitoring, and the React UI
+are later milestones.
+
+The simulated gRPC services use insecure transport and are intended only for
+the isolated local Docker network; do not expose their port on an untrusted
+network.
