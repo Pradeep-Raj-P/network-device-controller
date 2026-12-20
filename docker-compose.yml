@@ -5,9 +5,14 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     ports:
-      - "8000:8000"
+      - "${CONTROLLER_PORT:-8000}:8000"
     volumes:
       - controller-data:/app/database
+    environment:
+      DEVICE_GRPC_PORT: ${DEVICE_GRPC_PORT:-8080}
+      DEVICE_GRPC_TIMEOUT_SECONDS: ${DEVICE_GRPC_TIMEOUT_SECONDS:-5}
+      MONITOR_INTERVAL: ${MONITOR_INTERVAL:-60}
+      HEALTH_FAILURE_THRESHOLD: ${HEALTH_FAILURE_THRESHOLD:-2}
     networks:
       controller-network:
         ipv4_address: 172.30.0.2
@@ -21,6 +26,20 @@ services:
       timeout: 3s
       retries: 3
 
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+        - "${FRONTEND_PORT:-5173}:5173"
+    environment:
+      VITE_API_PROXY_TARGET: http://controller:8000
+    networks:
+      - controller-network
+    depends_on:
+      controller:
+        condition: service_healthy
+
   device-001:
     <<: &device-service
       image: network-device-controller-device:latest
@@ -28,13 +47,13 @@ services:
         context: .
         dockerfile: device-service/Dockerfile
       expose:
-        - "50051"
+        - "8080"
       healthcheck:
         test:
           - CMD
           - python
           - -c
-          - "import os,socket; socket.create_connection(('127.0.0.1', int(os.getenv('GRPC_PORT', '50051'))), timeout=2).close()"
+          - "import os,socket; socket.create_connection(('127.0.0.1', int(os.getenv('GRPC_PORT', '8080'))), timeout=2).close()"
         interval: 10s
         timeout: 3s
         retries: 5
@@ -45,7 +64,7 @@ services:
       DEVICE_TYPE: wireless_access_point
       DEVICE_IP: 172.30.0.11
       DEVICE_DB_PATH: /var/lib/device/device.db
-      GRPC_PORT: 50051
+      GRPC_PORT: 8080
     volumes:
       - device-001-data:/var/lib/device
     networks:
@@ -60,7 +79,7 @@ services:
       DEVICE_TYPE: wireless_access_point
       DEVICE_IP: 172.30.0.12
       DEVICE_DB_PATH: /var/lib/device/device.db
-      GRPC_PORT: 50051
+      GRPC_PORT: 8080
     volumes:
       - device-002-data:/var/lib/device
     networks:
@@ -75,7 +94,7 @@ services:
       DEVICE_TYPE: wireless_access_point
       DEVICE_IP: 172.30.0.13
       DEVICE_DB_PATH: /var/lib/device/device.db
-      GRPC_PORT: 50051
+      GRPC_PORT: 8080
     volumes:
       - device-003-data:/var/lib/device
     networks:
@@ -90,7 +109,7 @@ services:
       DEVICE_TYPE: wireless_access_point
       DEVICE_IP: 172.30.0.14
       DEVICE_DB_PATH: /var/lib/device/device.db
-      GRPC_PORT: 50051
+      GRPC_PORT: 8080
     volumes:
       - device-004-data:/var/lib/device
     networks:
@@ -105,7 +124,7 @@ services:
       DEVICE_TYPE: wireless_access_point
       DEVICE_IP: 172.30.0.15
       DEVICE_DB_PATH: /var/lib/device/device.db
-      GRPC_PORT: 50051
+      GRPC_PORT: 8080
     volumes:
       - device-005-data:/var/lib/device
     networks:

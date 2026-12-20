@@ -17,6 +17,6 @@ RUN python -m grpc_tools.protoc \
 
 COPY device-service/app ./app
 
-EXPOSE 50051
+EXPOSE 8080
 
 CMD ["python", "-m", "app.server"]

@@ -44,7 +44,7 @@ def main():
         management_ip=management_ip,
         mac_address=os.getenv("DEVICE_MAC_ADDRESS"),
     )
-    port = int(os.getenv("GRPC_PORT", "50051"))
+    port = int(os.getenv("GRPC_PORT", "8080"))
     bind_address = os.getenv("GRPC_BIND_ADDRESS", "0.0.0.0")
     server = create_server(
         database,

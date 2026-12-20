@@ -21,6 +21,10 @@ def get_device(db: Session, device_id: int) -> Optional[Device]:
     return db.query(Device).filter(Device.id == device_id).first()
 
 
+def get_device_by_management_ip(db: Session, management_ip: str) -> Optional[Device]:
+    return db.query(Device).filter(Device.management_ip == management_ip).first()
+
+
 def register_device(
     db: Session,
     device_data: DeviceCreate,

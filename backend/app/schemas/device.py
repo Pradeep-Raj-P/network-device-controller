@@ -9,6 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 MAC_ADDRESS_PATTERN = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
 
+def validate_management_ip(value: str) -> str:
+    try:
+        ip_address(value)
+    except ValueError as error:
+        raise ValueError("Invalid management IP address") from error
+    return value
+
+
 def normalize_mac_address(value: Optional[str]) -> Optional[str]:
     if value is None:
         return value
@@ -30,16 +38,23 @@ class DeviceCreate(BaseModel):
     @field_validator("management_ip")
     @classmethod
     def validate_ip(cls, value):
-        try:
-            ip_address(value)
-        except ValueError:
-            raise ValueError("Invalid management IP address")
-        return value
+        return validate_management_ip(value)
 
     @field_validator("mac_address")
     @classmethod
     def validate_mac(cls, value):
         return normalize_mac_address(value)
+
+
+class DeviceOnboard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    management_ip: str
+
+    @field_validator("management_ip")
+    @classmethod
+    def validate_ip(cls, value):
+        return validate_management_ip(value)
 
 
 class DeviceUpdate(BaseModel):

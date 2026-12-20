@@ -1,4 +1,5 @@
 from asyncio import run
+from types import SimpleNamespace
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -8,6 +9,65 @@ from sqlalchemy.pool import StaticPool
 
 from app.database.connection import Base, enable_sqlite_foreign_keys
 from app.main import app
+
+
+class FakeDeviceClient:
+    def __init__(self):
+        self.error = None
+        self.apply_error = None
+        self.configuration_error = None
+        self.device_id = None
+        self.reported_management_ip = None
+        self.last_management_ip = None
+        self.device_name = "Test AP"
+        self.device_type = "Wireless Access Point"
+        self.mac_address = "AA:BB:CC:DD:EE:01"
+        self.applied_config_version = 0
+        self.applied_configuration = {
+            "ssid": None,
+            "vlan_id": None,
+            "location": None,
+        }
+
+    def get_device_info(self, management_ip):
+        self.last_management_ip = management_ip
+        if self.error:
+            raise self.error
+        return SimpleNamespace(
+            device_id=self.device_id or f"test-{management_ip}",
+            device_name=self.device_name,
+            device_type=self.device_type,
+            management_ip=self.reported_management_ip or management_ip,
+            mac_address=self.mac_address,
+        )
+
+    def apply_configuration(self, management_ip, config_version, configuration):
+        if self.apply_error:
+            raise self.apply_error
+        self.last_management_ip = management_ip
+        self.applied_config_version = config_version
+        self.applied_configuration = configuration.copy()
+        return SimpleNamespace(config_version=config_version)
+
+    def get_configuration(self, management_ip):
+        if self.configuration_error:
+            raise self.configuration_error
+        self.last_management_ip = management_ip
+        return FakeConfigurationResponse(
+            config_version=self.applied_config_version,
+            **self.applied_configuration,
+        )
+
+
+class FakeConfigurationResponse:
+    def __init__(self, config_version, ssid, vlan_id, location):
+        self.config_version = config_version
+        self.ssid = ssid
+        self.vlan_id = vlan_id
+        self.location = location
+
+    def HasField(self, field):
+        return getattr(self, field) is not None
 
 
 class SyncASGIClient:
@@ -67,14 +127,24 @@ def db_session(session_factory):
 
 @pytest.fixture
 def client(session_factory):
+    from app.api.devices import get_device_client
+    from app.api.config import get_device_client as get_config_device_client
     from app.database.connection import get_db
+
+    fake_device_client = FakeDeviceClient()
 
     def override_get_db():
         with session_factory() as session:
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_device_client] = lambda: fake_device_client
+    app.dependency_overrides[get_config_device_client] = lambda: fake_device_client
     try:
-        yield SyncASGIClient(app)
+        test_client = SyncASGIClient(app)
+        test_client.fake_device_client = fake_device_client
+        yield test_client
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_device_client, None)
+        app.dependency_overrides.pop(get_config_device_client, None)
