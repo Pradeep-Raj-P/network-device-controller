@@ -18,6 +18,8 @@ def test_device_registration_and_crud(client):
     config_response = client.get(f"/api/devices/{device['id']}/config")
     assert config_response.status_code == 200
     assert config_response.json()["config_version"] == 1
+    assert config_response.json()["device_reachable"] is True
+    assert config_response.json()["device_configuration"]["device_name"] == "Test AP"
 
     assert client.get("/api/devices").json()[0]["id"] == device["id"]
     assert client.get(f"/api/devices/{device['id']}").status_code == 200
@@ -28,6 +30,8 @@ def test_device_registration_and_crud(client):
     )
     assert update_response.status_code == 200
     assert update_response.json()["device_name"] == "Updated AP"
+    assert update_response.json()["configuration"]["sync_status"] == "synced"
+    assert client.fake_device_client.applied_device_metadata["device_name"] == "Updated AP"
 
     config_update = client.put(
         f"/api/devices/{device['id']}/config",
@@ -260,7 +264,10 @@ def test_monitoring_summary_and_device_status_history(client):
     history = client.get(f"/api/devices/{device['id']}/status-history")
     assert history.status_code == 200
     assert history.json() == []
+    assert client.get(f"/api/devices/{device['id']}/history").json() == []
     assert client.get("/api/devices/999/status-history").status_code == 404
+    assert client.get("/api/devices/999/history").status_code == 404
+    assert client.get("/api/summary").json() == summary.json()
 
 
 def test_device_list_includes_configuration_and_last_seen(client):
@@ -279,3 +286,20 @@ def test_device_list_includes_configuration_and_last_seen(client):
         "sync_status": "out_of_sync",
         "updated_at": response.json()[0]["configuration"]["updated_at"],
     }
+
+
+def test_configuration_read_returns_controller_copy_when_device_is_unreachable(client):
+    from app.grpc_client.device_client import DeviceCommunicationError
+
+    device = client.post("/api/devices", json=device_payload()).json()
+    client.fake_device_client.configuration_error = DeviceCommunicationError(
+        "Device is unavailable"
+    )
+
+    response = client.get(f"/api/devices/{device['id']}/config")
+
+    assert response.status_code == 200
+    assert response.json()["ssid"] is None
+    assert response.json()["device_configuration"] is None
+    assert response.json()["device_reachable"] is False
+    assert response.json()["device_error"] == "Device is unavailable"

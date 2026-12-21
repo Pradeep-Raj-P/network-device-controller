@@ -23,6 +23,11 @@ class FakeDeviceClient:
         self.device_type = "Wireless Access Point"
         self.mac_address = "AA:BB:CC:DD:EE:01"
         self.applied_config_version = 0
+        self.applied_device_metadata = {
+            "device_name": self.device_name,
+            "device_type": self.device_type,
+            "mac_address": self.mac_address,
+        }
         self.applied_configuration = {
             "ssid": None,
             "vlan_id": None,
@@ -46,7 +51,14 @@ class FakeDeviceClient:
             raise self.apply_error
         self.last_management_ip = management_ip
         self.applied_config_version = config_version
-        self.applied_configuration = configuration.copy()
+        self.applied_device_metadata = {
+            field: configuration[field]
+            for field in ("device_name", "device_type", "mac_address")
+        }
+        self.applied_configuration = {
+            field: configuration[field]
+            for field in ("ssid", "vlan_id", "location")
+        }
         return SimpleNamespace(config_version=config_version)
 
     def get_configuration(self, management_ip):
@@ -55,16 +67,30 @@ class FakeDeviceClient:
         self.last_management_ip = management_ip
         return FakeConfigurationResponse(
             config_version=self.applied_config_version,
+            **self.applied_device_metadata,
             **self.applied_configuration,
         )
 
 
 class FakeConfigurationResponse:
-    def __init__(self, config_version, ssid, vlan_id, location):
+    def __init__(
+        self,
+        config_version,
+        device_name,
+        device_type,
+        mac_address,
+        ssid,
+        vlan_id,
+        location,
+    ):
         self.config_version = config_version
+        self.device_name = device_name
+        self.device_type = device_type
+        self.mac_address = mac_address
         self.ssid = ssid
         self.vlan_id = vlan_id
         self.location = location
+        self.updated_at = "2026-01-01T00:00:00+00:00"
 
     def HasField(self, field):
         return getattr(self, field) is not None

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { api } from './api/client.js'
 import DeviceDetailsPanel from './components/DeviceDetailsPanel.jsx'
@@ -6,7 +6,9 @@ import DeviceDialog from './components/DeviceDialog.jsx'
 import DeviceTable from './components/DeviceTable.jsx'
 import MetricCard from './components/MetricCard.jsx'
 import { buildDeviceEditUpdates } from './utils/buildDeviceEditUpdates.js'
+import { findNewlySyncedDevices } from './utils/findNewlySyncedDevices.js'
 import { filterDevices } from './utils/filterDevices.js'
+import { sortDevices } from './utils/sortDevices.js'
 import './App.css'
 
 const REFRESH_INTERVAL_MS = 15_000
@@ -27,6 +29,7 @@ function App() {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [syncFilter, setSyncFilter] = useState('all')
+  const [sortOrder, setSortOrder] = useState('name_asc')
   const [activeSection, setActiveSection] = useState(() => (
     window.location.hash === '#devices' ? 'devices' : 'overview'
   ))
@@ -36,6 +39,8 @@ function App() {
   const [dialogError, setDialogError] = useState('')
   const [detailNotice, setDetailNotice] = useState(null)
   const [working, setWorking] = useState(false)
+  const previousSyncStatuses = useRef(new Map())
+  const handledSyncNotifications = useRef(new Set())
 
   const loadDashboard = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true)
@@ -45,10 +50,25 @@ function App() {
         api.getDevices(),
         api.getSummary(),
       ])
+      const newlySynced = findNewlySyncedDevices(
+        previousSyncStatuses.current,
+        nextDevices,
+      )
+      const shouldNotify = newlySynced.filter((device) => {
+        const wasHandled = handledSyncNotifications.current.delete(device.id)
+        return !wasHandled
+      })
+      previousSyncStatuses.current = new Map(
+        nextDevices.map((device) => [device.id, device.configuration?.sync_status]),
+      )
       setDevices(nextDevices)
       setSummary(nextSummary)
       setLastUpdated(new Date())
       setLoadError('')
+      if (shouldNotify.length) {
+        const names = shouldNotify.map((device) => device.device_name).join(', ')
+        showNotice('success', `Automatic configuration sync completed for ${names}.`)
+      }
     } catch (error) {
       setLoadError(error.message)
     } finally {
@@ -82,8 +102,9 @@ function App() {
       ? 'Controller unavailable'
       : 'Controller online'
   const filteredDevices = useMemo(() => {
-    return filterDevices(devices, { query, status: statusFilter, sync: syncFilter })
-  }, [devices, query, statusFilter, syncFilter])
+    const filtered = filterDevices(devices, { query, status: statusFilter, sync: syncFilter })
+    return sortDevices(filtered, sortOrder)
+  }, [devices, query, statusFilter, syncFilter, sortOrder])
   const hasFilters = Boolean(query.trim()) || statusFilter !== 'all' || syncFilter !== 'all'
   const syncIssues = devices.filter((device) => device.configuration?.sync_status === 'out_of_sync').length
 
@@ -108,6 +129,15 @@ function App() {
     setSyncFilter('all')
   }
 
+  function suppressNextSyncNotification(deviceId, syncStatus) {
+    if (
+      previousSyncStatuses.current.get(deviceId) === 'out_of_sync'
+      && syncStatus === 'synced'
+    ) {
+      handledSyncNotifications.current.add(deviceId)
+    }
+  }
+
   async function saveDevice(payload) {
     setWorking(true)
     let deviceDetailsSaved = false
@@ -125,11 +155,19 @@ function App() {
         let configurationResult = null
 
         if (hasDeviceUpdates) {
-          await api.updateDevice(dialogDevice.id, deviceUpdates)
+          const updatedDevice = await api.updateDevice(dialogDevice.id, deviceUpdates)
+          suppressNextSyncNotification(
+            dialogDevice.id,
+            updatedDevice.configuration?.sync_status,
+          )
           deviceDetailsSaved = true
         }
         if (hasConfigurationUpdates) {
           configurationResult = await api.updateConfiguration(dialogDevice.id, configurationUpdates)
+          suppressNextSyncNotification(
+            dialogDevice.id,
+            configurationResult.sync_status,
+          )
         }
 
         const message = configurationResult
@@ -169,6 +207,7 @@ function App() {
     setWorking(true)
     try {
       const result = await api.updateConfiguration(device.id, payload)
+      suppressNextSyncNotification(device.id, result.sync_status)
       const message = result.sync_status === 'synced'
         ? `Configuration v${result.config_version} synchronized.`
         : 'Configuration was saved but could not be synchronized.'
@@ -189,6 +228,7 @@ function App() {
     setWorking(true)
     try {
       const result = await api.retryConfigurationSync(device.id)
+      suppressNextSyncNotification(device.id, result.sync_status)
       const message = `Configuration v${result.config_version} is synchronized.`
       showNotice('success', message)
       setDetailNotice({ kind: 'success', message })
@@ -322,8 +362,8 @@ function App() {
           <section className="devices-section" id="devices">
             <div className="section-heading">
               <div>
-                <h2>Managed devices <span className="count-pill">{devices.length}</span></h2>
-                <p>Device inventory, health and configuration status.</p>
+                <h2>Network topology <span className="count-pill">{devices.length}</span></h2>
+                <p>Live connectivity, configuration and controls for each managed endpoint.</p>
               </div>
               <div className="table-tools">
                 <label className="search-field">
@@ -347,6 +387,16 @@ function App() {
                     <option value="out_of_sync">Out of sync</option>
                   </select>
                 </label>
+                <label className="filter-field">
+                  <span>Sort by</span>
+                  <select aria-label="Sort devices" value={sortOrder} onChange={(event) => setSortOrder(event.target.value)}>
+                    <option value="name_asc">Name A–Z</option>
+                    <option value="name_desc">Name Z–A</option>
+                    <option value="status">Online first</option>
+                    <option value="last_seen">Recently seen</option>
+                    <option value="ip">Management IP</option>
+                  </select>
+                </label>
                 {hasFilters && (
                   <button className="clear-filters" type="button" onClick={clearFilters}>
                     Clear filters
@@ -365,6 +415,8 @@ function App() {
                 onOpen={openDetails}
                 onEdit={openEdit}
                 onDelete={deleteDevice}
+                onRetrySync={retrySync}
+                busy={working}
               />
             )}
             <footer className="table-footer">

@@ -7,10 +7,11 @@ from app.models.device import Device
 from app.models.device_health import DeviceHealth
 
 
-router = APIRouter(prefix="/api/monitoring", tags=["Monitoring"])
+router = APIRouter(tags=["Monitoring"])
 
 
-@router.get("/summary")
+@router.get("/api/monitoring/summary")
+@router.get("/api/summary", include_in_schema=False)
 def monitoring_summary(db: Session = Depends(get_db)):
     status_counts = dict(
         db.query(Device.status, func.count(Device.id))

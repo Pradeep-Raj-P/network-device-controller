@@ -11,6 +11,11 @@ from app.grpc_client.device_client import (
 from app.models.device_config import DeviceConfig
 from app.repositories.device_repository import get_device
 from app.schemas.config import DeviceConfigCreate
+from app.services.config_sync import (
+    configuration_matches,
+    desired_configuration,
+    synchronize_configuration,
+)
 
 router = APIRouter(
     prefix="/api/devices",
@@ -25,9 +30,11 @@ def get_device_client() -> DeviceClient:
 @router.get("/{device_id}/config")
 def get_device_config(
     device_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    device_client: DeviceClient = Depends(get_device_client),
 ):
-    if not get_device(db, device_id):
+    device = get_device(db, device_id)
+    if not device:
         raise HTTPException(404, "Device not found")
 
     config = db.query(DeviceConfig).filter(
@@ -37,69 +44,63 @@ def get_device_config(
     if not config:
         raise HTTPException(404, "Configuration not found")
 
-    return config
-
-
-def _synchronize_configuration(
-    db: Session,
-    device,
-    config: DeviceConfig,
-    device_client: DeviceClient,
-) -> DeviceConfig:
-    desired = {
-        field: getattr(config, field)
-        for field in ("ssid", "vlan_id", "location")
+    response = {
+        "id": config.id,
+        "device_id": config.device_id,
+        "ssid": config.ssid,
+        "vlan_id": config.vlan_id,
+        "location": config.location,
+        "config_version": config.config_version,
+        "sync_status": config.sync_status,
+        "updated_at": config.updated_at,
     }
-    config_version = config.config_version
-    config.sync_status = "out_of_sync"
-    db.commit()
 
     try:
         actual = device_client.get_configuration(device.management_ip)
-        if _configuration_matches(actual, config_version, desired):
-            config.sync_status = "synced"
-            db.commit()
-            db.refresh(config)
-            return config
-
-        config_version = max(config_version, actual.config_version + 1)
-        if config.config_version != config_version:
-            config.config_version = config_version
-            db.commit()
-
-        applied = device_client.apply_configuration(
-            device.management_ip,
-            config_version,
-            desired,
-        )
-        actual = device_client.get_configuration(device.management_ip)
     except DeviceTimeoutError as error:
-        raise HTTPException(status_code=504, detail=str(error)) from error
+        response.update(
+            device_configuration=None,
+            device_reachable=False,
+            device_error=str(error),
+        )
     except DeviceCommunicationError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
-
-    if (
-        applied.config_version != config_version
-        or not _configuration_matches(actual, config_version, desired)
-    ):
-        raise HTTPException(
-            status_code=502,
-            detail="Device configuration does not match the desired configuration",
+        response.update(
+            device_configuration=None,
+            device_reachable=False,
+            device_error=str(error),
+        )
+    else:
+        actual_configuration = {
+            "device_name": actual.device_name,
+            "device_type": actual.device_type,
+            "mac_address": (
+                actual.mac_address if actual.HasField("mac_address") else None
+            ),
+            "ssid": actual.ssid if actual.HasField("ssid") else None,
+            "vlan_id": actual.vlan_id if actual.HasField("vlan_id") else None,
+            "location": actual.location if actual.HasField("location") else None,
+            "config_version": actual.config_version,
+            "updated_at": actual.updated_at,
+        }
+        sync_status = (
+            "synced"
+            if configuration_matches(
+                actual,
+                config.config_version,
+                desired_configuration(device, config),
+            )
+            else "out_of_sync"
+        )
+        if config.sync_status != sync_status:
+            config.sync_status = sync_status
+            db.commit()
+        response.update(
+            sync_status=config.sync_status,
+            device_configuration=actual_configuration,
+            device_reachable=True,
         )
 
-    config.sync_status = "synced"
-    db.commit()
-    db.refresh(config)
-    return config
-
-
-def _configuration_matches(actual, config_version: int, desired: dict) -> bool:
-    if actual.config_version != config_version:
-        return False
-    return all(
-        (getattr(actual, field) if actual.HasField(field) else None) == value
-        for field, value in desired.items()
-    )
+    return response
 
 
 @router.put("/{device_id}/config")
@@ -130,12 +131,12 @@ def update_device_config(
     config.sync_status = "out_of_sync"
     db.commit()
     db.refresh(config)
-    config = _synchronize_configuration(
-        db,
-        device,
-        config,
-        device_client,
-    )
+    try:
+        config = synchronize_configuration(db, device, config, device_client)
+    except DeviceTimeoutError as error:
+        raise HTTPException(status_code=504, detail=str(error)) from error
+    except DeviceCommunicationError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
 
     return {
         "message": "Configuration saved and synchronized successfully",
@@ -161,7 +162,12 @@ def synchronize_device_config(
     if not config:
         raise HTTPException(404, "Configuration not found")
 
-    config = _synchronize_configuration(db, device, config, device_client)
+    try:
+        config = synchronize_configuration(db, device, config, device_client)
+    except DeviceTimeoutError as error:
+        raise HTTPException(status_code=504, detail=str(error)) from error
+    except DeviceCommunicationError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
     return {
         "message": "Configuration synchronized successfully",
         "config_version": config.config_version,

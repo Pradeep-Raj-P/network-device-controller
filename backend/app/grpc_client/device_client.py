@@ -49,12 +49,19 @@ class DeviceClient:
         request = device_pb2.ApplyConfigurationRequest(
             config_version=config_version,
         )
-        for field in ("ssid", "vlan_id", "location"):
+        for field in (
+            "device_name",
+            "device_type",
+            "mac_address",
+            "ssid",
+            "vlan_id",
+            "location",
+        ):
             value = configuration[field]
-            if value is None:
-                setattr(request, f"clear_{field}", True)
-            else:
+            if value is not None:
                 setattr(request, field, value)
+            elif field in ("mac_address", "ssid", "vlan_id", "location"):
+                setattr(request, f"clear_{field}", True)
         return self._call(management_ip, "ApplyConfiguration", request)
 
     def get_configuration(self, management_ip: str):

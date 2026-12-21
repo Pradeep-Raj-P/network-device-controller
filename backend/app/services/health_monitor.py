@@ -11,8 +11,10 @@ from app.grpc_client.device_client import (
     DeviceTimeoutError,
 )
 from app.models.device import Device
+from app.models.device_config import DeviceConfig
 from app.models.device_health import DeviceHealth
 from app.models.device_history import DeviceStatusHistory
+from app.services.config_sync import synchronize_configuration
 
 
 logger = logging.getLogger(__name__)
@@ -64,6 +66,43 @@ async def run_health_check_cycle(
         results,
         threshold,
     )
+    await asyncio.gather(
+        *(
+            asyncio.to_thread(
+                _sync_out_of_sync_device,
+                session_factory,
+                client,
+                device_id,
+            )
+            for device_id, is_online in results
+            if is_online
+        )
+    )
+
+
+def _sync_out_of_sync_device(session_factory, device_client, device_id):
+    with session_factory() as db:
+        device = db.get(Device, device_id)
+        if device is None:
+            return
+
+        config = (
+            db.query(DeviceConfig)
+            .filter(DeviceConfig.device_id == device_id)
+            .first()
+        )
+        if config is None or config.sync_status != "out_of_sync":
+            return
+
+        try:
+            synchronize_configuration(db, device, config, device_client)
+        except (DeviceTimeoutError, DeviceCommunicationError) as error:
+            logger.warning(
+                "Automatic configuration sync failed device_id=%s management_ip=%s error=%s",
+                device_id,
+                device.management_ip,
+                error,
+            )
 
 
 def _persist_results(session_factory, results, failure_threshold):

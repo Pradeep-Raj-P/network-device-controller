@@ -23,6 +23,7 @@ from app.repositories.device_repository import (
     update_device as update_registered_device,
 )
 from app.schemas.device import DeviceCreate, DeviceOnboard, DeviceUpdate
+from app.services.config_sync import synchronize_configuration
 
 router = APIRouter(prefix="/api/devices", tags=["Devices"])
 
@@ -111,6 +112,7 @@ def get_device(device_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{device_id}/status-history")
+@router.get("/{device_id}/history", include_in_schema=False)
 def get_device_status_history(device_id: int, db: Session = Depends(get_db)):
     if not find_device(db, device_id):
         raise HTTPException(status_code=404, detail="Device not found")
@@ -126,14 +128,41 @@ def get_device_status_history(device_id: int, db: Session = Depends(get_db)):
 def update_device(
     device_id: int,
     device_data: DeviceUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    device_client: DeviceClient = Depends(get_device_client),
 ):
     device = find_device(db, device_id)
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
 
-    updates = device_data.model_dump(exclude_unset=True)
+    updates = {
+        field: value
+        for field, value in device_data.model_dump(exclude_unset=True).items()
+        if getattr(device, field) != value
+    }
+    if not updates:
+        return _device_response(db, device)
+
     updated = update_registered_device(db, device, updates)
+    config = (
+        db.query(DeviceConfig)
+        .filter(DeviceConfig.device_id == updated.id)
+        .first()
+    )
+    if config is None:
+        config = DeviceConfig(device_id=updated.id)
+        db.add(config)
+        db.flush()
+    config.config_version += 1
+    config.sync_status = "out_of_sync"
+    db.commit()
+    try:
+        synchronize_configuration(db, updated, config, device_client)
+    except DeviceTimeoutError as error:
+        raise HTTPException(status_code=504, detail=str(error)) from error
+    except DeviceCommunicationError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
     return _device_response(db, updated)
 
 

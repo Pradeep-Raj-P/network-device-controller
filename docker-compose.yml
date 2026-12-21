@@ -15,7 +15,7 @@ services:
       HEALTH_FAILURE_THRESHOLD: ${HEALTH_FAILURE_THRESHOLD:-2}
     networks:
       controller-network:
-        ipv4_address: 172.30.0.2
+        ipv4_address: ${CONTROLLER_IP:-172.30.0.2}
     healthcheck:
       test:
         - CMD
@@ -47,7 +47,7 @@ services:
         context: .
         dockerfile: device-service/Dockerfile
       expose:
-        - "8080"
+        - "${DEVICE_GRPC_PORT:-8080}"
       healthcheck:
         test:
           - CMD
@@ -62,14 +62,14 @@ services:
       DEVICE_ID: device-001
       DEVICE_NAME: Simulated AP 1
       DEVICE_TYPE: wireless_access_point
-      DEVICE_IP: 172.30.0.11
+      DEVICE_IP: ${DEVICE_001_IP:-172.30.0.11}
       DEVICE_DB_PATH: /var/lib/device/device.db
-      GRPC_PORT: 8080
+      GRPC_PORT: ${DEVICE_GRPC_PORT:-8080}
     volumes:
       - device-001-data:/var/lib/device
     networks:
       controller-network:
-        ipv4_address: 172.30.0.11
+        ipv4_address: ${DEVICE_001_IP:-172.30.0.11}
 
   device-002:
     <<: *device-service
@@ -77,14 +77,14 @@ services:
       DEVICE_ID: device-002
       DEVICE_NAME: Simulated AP 2
       DEVICE_TYPE: wireless_access_point
-      DEVICE_IP: 172.30.0.12
+      DEVICE_IP: ${DEVICE_002_IP:-172.30.0.12}
       DEVICE_DB_PATH: /var/lib/device/device.db
-      GRPC_PORT: 8080
+      GRPC_PORT: ${DEVICE_GRPC_PORT:-8080}
     volumes:
       - device-002-data:/var/lib/device
     networks:
       controller-network:
-        ipv4_address: 172.30.0.12
+        ipv4_address: ${DEVICE_002_IP:-172.30.0.12}
 
   device-003:
     <<: *device-service
@@ -92,14 +92,14 @@ services:
       DEVICE_ID: device-003
       DEVICE_NAME: Simulated AP 3
       DEVICE_TYPE: wireless_access_point
-      DEVICE_IP: 172.30.0.13
+      DEVICE_IP: ${DEVICE_003_IP:-172.30.0.13}
       DEVICE_DB_PATH: /var/lib/device/device.db
-      GRPC_PORT: 8080
+      GRPC_PORT: ${DEVICE_GRPC_PORT:-8080}
     volumes:
       - device-003-data:/var/lib/device
     networks:
       controller-network:
-        ipv4_address: 172.30.0.13
+        ipv4_address: ${DEVICE_003_IP:-172.30.0.13}
 
   device-004:
     <<: *device-service
@@ -107,14 +107,14 @@ services:
       DEVICE_ID: device-004
       DEVICE_NAME: Simulated AP 4
       DEVICE_TYPE: wireless_access_point
-      DEVICE_IP: 172.30.0.14
+      DEVICE_IP: ${DEVICE_004_IP:-172.30.0.14}
       DEVICE_DB_PATH: /var/lib/device/device.db
-      GRPC_PORT: 8080
+      GRPC_PORT: ${DEVICE_GRPC_PORT:-8080}
     volumes:
       - device-004-data:/var/lib/device
     networks:
       controller-network:
-        ipv4_address: 172.30.0.14
+        ipv4_address: ${DEVICE_004_IP:-172.30.0.14}
 
   device-005:
     <<: *device-service
@@ -122,21 +122,21 @@ services:
       DEVICE_ID: device-005
       DEVICE_NAME: Simulated AP 5
       DEVICE_TYPE: wireless_access_point
-      DEVICE_IP: 172.30.0.15
+      DEVICE_IP: ${DEVICE_005_IP:-172.30.0.15}
       DEVICE_DB_PATH: /var/lib/device/device.db
-      GRPC_PORT: 8080
+      GRPC_PORT: ${DEVICE_GRPC_PORT:-8080}
     volumes:
       - device-005-data:/var/lib/device
     networks:
       controller-network:
-        ipv4_address: 172.30.0.15
+        ipv4_address: ${DEVICE_005_IP:-172.30.0.15}
 
 networks:
   controller-network:
     driver: bridge
     ipam:
       config:
-        - subnet: 172.30.0.0/24
+        - subnet: ${CONTROLLER_SUBNET:-172.30.0.0/24}
 
 volumes:
   controller-data:

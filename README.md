@@ -33,6 +33,12 @@ configuration management.
 - `GET /api/devices/{id}/status-history` — retrieve connectivity transitions
 - `GET /api/monitoring/summary` — retrieve online/offline device counts and last check time
 
+The checklist-compatible aliases `/api/devices/{id}/history` and `/api/summary`
+are also available. The configuration GET response keeps the controller's
+desired values at the top level and includes the live device copy under
+`device_configuration` when reachable; `device_reachable` and `device_error`
+make an unavailable device explicit.
+
 FastAPI provides interactive Swagger docs at `/docs` and ReDoc at `/redoc`.
 The registration request contains only `management_ip`; the controller calls
 `GetDeviceInfo` at that IP on gRPC port `8080` and saves the returned device ID,
@@ -40,13 +46,18 @@ name, type, and MAC address. A duplicate IP or device ID returns HTTP 409, an
 unreachable device returns HTTP 502 or 504, invalid input returns HTTP 422, and
 unknown devices return HTTP 404. Management IPs are immutable after registration.
 
-Configuration updates are stored in the controller SQLite database with a
+Device name, type, and MAC updates, as well as SSID, VLAN, and location updates,
+are stored in the controller SQLite database and pushed over gRPC. The
+management IP is fixed at onboarding. Configuration updates are stored with a
 version and `out_of_sync` status before being sent to the device. The controller
 uses `ApplyConfiguration` and then `GetConfiguration` to verify the version and
 values. Successful updates become `synced`; failed pushes keep the desired
-configuration for retry and return an error. Use the `config/sync` endpoint to
-retry without resubmitting the configuration. The device persists applied
-versions and values in its own SQLite database.
+configuration for retry and return an error. A successful health echo also
+triggers automatic reconciliation of any out-of-sync configuration. Use the
+`config/sync` endpoint or dashboard action to retry without resubmitting the
+configuration. The dashboard reports automatic sync completion on its next
+refresh. The device persists applied versions and values in its own SQLite
+database.
 
 The controller calls the existing gRPC `Echo` method every 60 seconds with a
 5-second timeout. A device is marked offline after two consecutive failures;
@@ -103,12 +114,14 @@ docker compose up --build
 This starts the React dashboard, controller, and five simulated devices on a
 dedicated Docker bridge network. Open `http://localhost:5173` for the
 dashboard and `http://localhost:8000/docs` for the API docs. The devices use
-static addresses `172.30.0.11` through
-`172.30.0.15`; the controller is `172.30.0.2`. Each device has its own
+static addresses `172.30.0.11` through `172.30.0.15`; the controller is
+`172.30.0.2`. Each device has its own
 persistent SQLite volume and listens for gRPC on port `8080`. The controller
 uses the same port when contacting a device. Optional settings are documented
 in `.env.example`; copy it to `.env` before running Compose to customize ports
-or monitoring intervals.
+and monitoring intervals. The controller subnet, controller IP, and five
+device IPs are configurable there as well; keep the addresses unique and inside
+the configured subnet.
 
 The device Protocol Buffer definition is in `proto/device.proto`. The device
 and controller images generate Python gRPC stubs during their builds; generated
