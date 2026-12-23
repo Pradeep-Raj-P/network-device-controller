@@ -2,7 +2,7 @@
 
 ## Project Demo
 
-Watch the project demo: [Google Drive](https://drive.google.com/file/d/1iphAeIUSgA01Kvrhzf5ozShSIDtS0YOj/view?usp=drivesdk)
+Watch the project demo: [Network Device Controller demo](https://drive.google.com/file/d/1iphAeIUSgA01Kvrhzf5ozShSIDtS0YOj/view?usp=drivesdk)
 
 A small, self-contained WLAN controller application for registering, configuring,
 and monitoring simulated wireless access points. It combines a React dashboard,
