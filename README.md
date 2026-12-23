@@ -1,164 +1,239 @@
-# Network Device Controller and Monitoring Application
+# Network Device Controller
 
-## Project Overview
+A small, self-contained WLAN controller application for registering, configuring,
+and monitoring simulated wireless access points. It combines a React dashboard,
+a FastAPI REST API, SQLite persistence, and gRPC-based device communication.
 
-A simplified cloud-managed WLAN controller. The current milestone provides a
-FastAPI controller with validated device and configuration REST APIs backed by
-SQLite, plus simulated gRPC device services with per-device SQLite databases.
-The controller uses gRPC for device onboarding, configuration synchronization,
-and periodic health monitoring. A React dashboard provides device and
-configuration management.
+The project is intended for local development and demonstration. The included
+device services are simulations, but they expose the same Protocol Buffer
+interface used by the controller.
 
-## Technologies
+## Features
 
-- Frontend: React
-- Backend: Python FastAPI
-- Controller persistence: SQLite through SQLAlchemy
-- Device service: gRPC and Protocol Buffers
-- Device persistence: one SQLite database per simulated device
-- Containerization: Docker
-- Version Control: Git and GitHub
+- Register devices by management IP
+- View device status, configuration, and health history
+- Update device details and wireless configuration
+- Synchronize desired configuration to simulated devices
+- Automatically retry configuration synchronization after a health check
+- Monitor device connectivity and detect offline devices
+- Run five preconfigured device instances with Docker Compose
+- Explore the REST API through Swagger UI or ReDoc
 
-## Current API
+## How It Works
 
-- `GET /healthz` — controller health
-- `GET /api/devices` — list registered devices
-- `POST /api/devices` — contact the device by management IP over gRPC and register its returned identity
-- `GET /api/devices/{id}` — retrieve a device
-- `PUT /api/devices/{id}` — update device name, type, or MAC address
-- `DELETE /api/devices/{id}` — delete a device registration
-- `GET /api/devices/{id}/config` — retrieve desired configuration
-- `PUT /api/devices/{id}/config` — save desired configuration, push it to the device, and verify it
-- `POST /api/devices/{id}/config/sync` — retry synchronization of saved configuration
-- `GET /api/devices/{id}/status-history` — retrieve connectivity transitions
-- `GET /api/monitoring/summary` — retrieve online/offline device counts and last check time
+The React dashboard communicates with the FastAPI controller through REST
+endpoints. The controller stores its device records, configuration, and health
+history in SQLite.
 
-The checklist-compatible aliases `/api/devices/{id}/history` and `/api/summary`
-are also available. The configuration GET response keeps the controller's
-desired values at the top level and includes the live device copy under
-`device_configuration` when reachable; `device_reachable` and `device_error`
-make an unavailable device explicit.
+When a device is onboarded, the controller calls its `GetDeviceInfo` gRPC
+method on port `8080`. It saves the device identity returned by the service,
+while the management IP supplied during registration remains fixed.
 
-FastAPI provides interactive Swagger docs at `/docs` and ReDoc at `/redoc`.
-The registration request contains only `management_ip`; the controller calls
-`GetDeviceInfo` at that IP on gRPC port `8080` and saves the returned device ID,
-name, type, and MAC address. A duplicate IP or device ID returns HTTP 409, an
-unreachable device returns HTTP 502 or 504, invalid input returns HTTP 422, and
-unknown devices return HTTP 404. Management IPs are immutable after registration.
+Configuration changes are saved in the controller first, marked as out of sync,
+and then sent to the device with `ApplyConfiguration`. The controller verifies
+the result using `GetConfiguration` before marking the configuration as synced.
+If communication fails, the desired configuration remains stored and can be
+retried through the API or dashboard.
 
-Device name, type, and MAC updates, as well as SSID, VLAN, and location updates,
-are stored in the controller SQLite database and pushed over gRPC. The
-management IP is fixed at onboarding. Configuration updates are stored with a
-version and `out_of_sync` status before being sent to the device. The controller
-uses `ApplyConfiguration` and then `GetConfiguration` to verify the version and
-values. Successful updates become `synced`; failed pushes keep the desired
-configuration for retry and return an error. A successful health echo also
-triggers automatic reconciliation of any out-of-sync configuration. Use the
-`config/sync` endpoint or dashboard action to retry without resubmitting the
-configuration. The dashboard reports automatic sync completion on its next
-refresh. The device persists applied versions and values in its own SQLite
-database.
+The controller periodically sends `Echo` requests to every registered device.
+After the configured number of consecutive failures, a device is marked offline.
+One successful echo returns it to online status and may also reconcile an
+out-of-sync configuration.
 
-The controller calls the existing gRPC `Echo` method every 60 seconds with a
-5-second timeout. A device is marked offline after two consecutive failures;
-the next successful echo marks it online and resets the failure count. Status
-changes and their timestamps are stored in the controller database. The health
-monitor runs as one cancellable FastAPI lifespan task, and gRPC calls run off
-the REST event loop.
+## Technology
 
-## Run locally
+- React 19 and Vite
+- Python and FastAPI
+- SQLAlchemy and SQLite
+- gRPC and Protocol Buffers
+- Docker and Docker Compose
+- Node.js test runner
+- pytest
 
-From the `backend` directory, install the requirements and start the API
-(the monitor starts with FastAPI):
+## Run with Docker Compose
 
-```bash
-python -m pip install -r requirements-dev.txt
-python -m grpc_tools.protoc -I ../proto --python_out=. --grpc_python_out=. ../proto/device.proto
-uvicorn app.main:app --reload
-```
-
-Run the backend tests from the same directory:
-
-```bash
-python -m pytest
-```
-
-The controller database is stored at `database/controller.db`. In a second
-terminal, start the React app from `frontend/`:
-
-```bash
-npm ci
-npm run dev
-```
-
-The Vite development server proxies `/api` requests to
-`http://127.0.0.1:8000`. Set `VITE_API_PROXY_TARGET` to use another backend
-address. The dashboard is available at `http://localhost:5173`.
-
-Run frontend checks from `frontend/`:
-
-```bash
-npm test
-npm run lint
-npm run build
-```
-
-## Run the controller container
-
-From the repository root:
+Docker is the quickest way to run the complete application.
 
 ```bash
 docker compose up --build
 ```
 
-This starts the React dashboard, controller, and five simulated devices on a
-dedicated Docker bridge network. Open `http://localhost:5173` for the
-dashboard and `http://localhost:8000/docs` for the API docs. The devices use
-static addresses `172.30.0.11` through `172.30.0.15`; the controller is
-`172.30.0.2`. Each device has its own
-persistent SQLite volume and listens for gRPC on port `8080`. The controller
-uses the same port when contacting a device. Optional settings are documented
-in `.env.example`; copy it to `.env` before running Compose to customize ports
-and monitoring intervals. The controller subnet, controller IP, and five
-device IPs are configurable there as well; keep the addresses unique and inside
-the configured subnet.
+Once the containers are ready:
 
-The device Protocol Buffer definition is in `proto/device.proto`. The device
-and controller images generate Python gRPC stubs during their builds; generated
-files are not committed. The simulated service implements `GetDeviceInfo`,
-`ApplyConfiguration`, `GetConfiguration`, and `Echo`.
+- Dashboard: http://localhost:5173
+- Controller: http://localhost:8000
+- API documentation: http://localhost:8000/docs
+- Alternative API documentation: http://localhost:8000/redoc
 
-Run Day 3 backend tests from `backend/`:
+Docker Compose starts:
+
+- One FastAPI controller
+- One React frontend
+- Five simulated gRPC devices
+
+The five devices use `172.30.0.11` through `172.30.0.15`. Each device keeps its
+configuration in a separate persistent Docker volume. Controller data is stored
+in the `controller-data` volume.
+
+Stop the application with:
 
 ```bash
+docker compose down
+```
+
+Add `-v` to remove the controller and device data volumes as well:
+
+```bash
+docker compose down -v
+```
+
+## Configuration
+
+Copy `.env.example` to `.env` to customize the Compose deployment:
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `CONTROLLER_PORT` | `8000` | Host port for the controller |
+| `FRONTEND_PORT` | `5173` | Host port for the dashboard |
+| `DEVICE_GRPC_PORT` | `8080` | gRPC port used by the controller and devices |
+| `DEVICE_GRPC_TIMEOUT_SECONDS` | `5` | Timeout for each device gRPC call |
+| `MONITOR_INTERVAL` | `60` | Seconds between health-monitor cycles |
+| `HEALTH_FAILURE_THRESHOLD` | `2` | Consecutive failures before marking a device offline |
+| `CONTROLLER_SUBNET` | `172.30.0.0/24` | Docker network subnet |
+| `CONTROLLER_IP` | `172.30.0.2` | Controller address on the Docker network |
+| `DEVICE_001_IP` through `DEVICE_005_IP` | `172.30.0.11` through `172.30.0.15` | Simulated device addresses |
+
+The controller, frontend, and device addresses must be unique and belong to the
+configured Docker subnet.
+
+## Run Locally
+
+The application can also be started directly for development.
+
+### Backend
+
+Python 3.12 is recommended.
+
+```bash
+cd backend
+python -m pip install -r requirements-dev.txt
+python -m grpc_tools.protoc -I ../proto --python_out=. --grpc_python_out=. ../proto/device.proto
+uvicorn app.main:app --reload
+```
+
+The generated gRPC modules are written into `backend/` and are not committed.
+The controller listens on `http://127.0.0.1:8000` and stores its SQLite database
+at `database/controller.db`.
+
+In another terminal, start a simulated device:
+
+```bash
+cd device-service
+python -m pip install -r requirements-dev.txt
+python -m grpc_tools.protoc -I ../proto --python_out=. --grpc_python_out=. ../proto/device.proto
+DEVICE_ID=device-001 DEVICE_NAME="Simulated AP 1" DEVICE_TYPE=wireless_access_point \
+DEVICE_IP=127.0.0.1 GRPC_PORT=8080 DEVICE_DB_PATH=/tmp/device-001.db \
+python -m app.server
+```
+
+The management IP used when onboarding must be reachable from the controller
+process. If the controller runs outside Docker and contacts local devices,
+`127.0.0.1` is the appropriate address.
+
+### Frontend
+
+Node.js and npm are required.
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+The dashboard is available at http://localhost:5173. Vite proxies `/api` and
+`/healthz` to `http://127.0.0.1:8000` by default. Set
+`VITE_API_PROXY_TARGET` to use a different controller address.
+
+## REST API
+
+The Swagger interface at `/docs` contains the complete request and response
+schemas. The main endpoints are:
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/healthz` | Controller health check |
+| `GET` | `/api/devices` | List registered devices |
+| `POST` | `/api/devices` | Onboard a device using `{ "management_ip": "..." }` |
+| `GET` | `/api/devices/{id}` | Get one device |
+| `PUT` | `/api/devices/{id}` | Update device details |
+| `DELETE` | `/api/devices/{id}` | Remove a device registration |
+| `GET` | `/api/devices/{id}/config` | Get desired and live configuration |
+| `PUT` | `/api/devices/{id}/config` | Save and apply a configuration |
+| `POST` | `/api/devices/{id}/config/sync` | Retry configuration synchronization |
+| `GET` | `/api/devices/{id}/status-history` | Read status transitions |
+| `GET` | `/api/monitoring/summary` | Read online/offline totals |
+
+For compatibility with earlier API clients, `/api/devices/{id}/history` and
+`/api/summary` are also available.
+
+## Dashboard
+
+The dashboard provides a summary of online and offline devices and an
+onboarding dialog for registering new devices. The device table opens a details
+panel where you can edit device metadata, update SSID, VLAN, and location
+settings, and retry an out-of-sync configuration.
+
+Device data refreshes every 15 seconds. A configuration that cannot be applied
+remains stored as the desired state and is retried when requested or when the
+next successful health check reconciles it.
+
+## Testing
+
+Run the controller tests:
+
+```bash
+cd backend
 python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Run device storage and gRPC tests from `device-service/`:
+Run the simulated device tests:
 
 ```bash
+cd device-service
 python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-To verify offline detection and recovery with Compose, stop one device and
-allow two monitoring intervals to pass, then start it again and allow the next
-health check to run:
+Run the frontend checks:
 
 ```bash
-docker compose stop device-001
-# Confirm the device becomes offline in the dashboard (about two minutes).
-docker compose start device-001
-# Confirm it returns online after the next health check (up to one minute).
+cd frontend
+npm ci
+npm test
+npm run lint
+npm run build
 ```
 
-Onboard a device in the dashboard with a reachable management IP, open its
-details to update its name/type or SSID/VLAN/location, and use **Retry sync**
-when the desired configuration is out of sync. The dashboard refreshes device
-data every 15 seconds. Day 3–6 behavior remains covered by the backend and
-device-service test suites described above.
+## Project Structure
 
-The simulated gRPC services use insecure transport and are intended only for
-the isolated local Docker network; do not expose their port on an untrusted
-network.
+```text
+backend/          FastAPI controller, repositories, schemas, and health monitor
+device-service/   Simulated gRPC device server and device SQLite storage
+frontend/         React dashboard
+proto/            Shared Protocol Buffer definitions
+docker-compose.yml
+  Docker Compose deployment for the controller, frontend, and devices
+.env.example      Docker Compose configuration defaults
+```
+
+## Security and Network Scope
+
+The simulated devices use insecure gRPC transport and are intended for an
+isolated development network. They should not be exposed directly to an
+untrusted network.
